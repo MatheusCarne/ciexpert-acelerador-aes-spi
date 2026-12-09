@@ -1,31 +1,32 @@
 // ============================================================================
 // minisoc_top.sv
-// Integração Semana 6: PLL Mock, SPI/Regs, Memória 1024x32 e AES-128
-// (ECB, CBC e CTR; escrita in-place; captura no START; validação de config).
-// Nota v1.0 (W6): PCBC (3'b010), CFB (3'b011) e OFB (3'b100) ficam para W10.
+// Top-level integrado (RTL v1.0 - Semana 7):
+// - Interfaces exatas da Seção 3 (CLK, RESET, SPI, MEMORY DATA)
+// - Sequência de reset pós-PLL lock (Seção 4.2)
+// - Memória 1024x32 in-place, ECB/CBC/CTR, captura no START e validação
 // ============================================================================
 module minisoc_top #(
     parameter int MEM_DEPTH  = 1024,
     parameter int MEM_ADDR_W = $clog2(MEM_DEPTH)
 ) (
-    input  logic                  clkin,
-    input  logic                  rst_n,
+    // 1. CLK
+    input  logic                  clk,          // Referência de 2 GHz (always-on)
 
-    // Interface SPI externa (Modo 0)
+    // 2. RESET
+    input  logic                  rst_n,        // Reset global ativo em nível baixo
+
+    // 3. SPI (Modo 0, até 25 MHz)
     input  logic                  spi_sclk,
     input  logic                  spi_cs_n,
     input  logic                  spi_mosi,
     output logic                  spi_miso,
 
-    // Interface MEMORY DATA externa (quando MEM_SEL_AES == 0)
-    input  logic                  ext_mem_en,
-    input  logic                  ext_mem_we,
-    input  logic [MEM_ADDR_W-1:0] ext_mem_addr,
-    input  logic [31:0]           ext_mem_wdata,
-    output logic [31:0]           ext_mem_rdata,
-
-    // Observabilidade / status externo
-    output logic                  pll_locked_o
+    // 4. MEMORY DATA (até 200 MHz quando MEM_SEL_AES == 0)
+    input  logic                  mem_clk,
+    input  logic [31:0]           mem_i_data,
+    input  logic                  mem_i_wr_en,
+    input  logic [MEM_ADDR_W-1:0] mem_i_addr,
+    output logic [31:0]           mem_o_data
 );
     // ------------------------------------------------------------------------
     // 1. Mapa de Registradores (Seção 6)
@@ -59,7 +60,6 @@ module minisoc_top #(
     localparam int BIT_SYS_CTRL_MEM_SEL = 0;
     localparam int BIT_SYS_CTRL_PLL_EN  = 1;
 
-    // Modos suportados na Semana 6
     localparam logic [2:0] MODE_ECB = 3'b000;
     localparam logic [2:0] MODE_CBC = 3'b001;
     localparam logic [2:0] MODE_CTR = 3'b101;
@@ -67,10 +67,37 @@ module minisoc_top #(
     localparam logic [31:0] VERSION_ID = 32'h312e3030;
 
     // ------------------------------------------------------------------------
-    // 2. Sinais internos
+    // 2. Sinais internos, Sequência de Reset e CDC (clk <-> sys_clk)
     // ------------------------------------------------------------------------
     logic        sys_clk;
     logic        pll_locked;
+
+    // Sincronização de pll_locked para domínio sys_clk + contador de ciclos pós-lock
+    logic        pll_locked_sys_ff1, pll_locked_sys_ff2;
+    logic [3:0]  post_lock_cnt_q;
+    logic        sys_rst_n;
+
+    always_ff @(posedge sys_clk or negedge rst_n) begin
+        if (!rst_n) begin
+            pll_locked_sys_ff1 <= 1'b0;
+            pll_locked_sys_ff2 <= 1'b0;
+            post_lock_cnt_q    <= 4'd0;
+            sys_rst_n          <= 1'b0;
+        end else begin
+            pll_locked_sys_ff1 <= pll_locked;
+            pll_locked_sys_ff2 <= pll_locked_sys_ff1;
+
+            if (!pll_locked_sys_ff2) begin
+                post_lock_cnt_q <= 4'd0;
+                sys_rst_n       <= 1'b0;
+            end else if (post_lock_cnt_q != 4'd8) begin
+                post_lock_cnt_q <= post_lock_cnt_q + 4'd1;
+                sys_rst_n       <= 1'b0;
+            end else begin
+                sys_rst_n       <= 1'b1;
+            end
+        end
+    end
 
     logic [5:0]  reg_addr;
     logic [31:0] reg_wdata;
@@ -91,22 +118,67 @@ module minisoc_top #(
     logic        pll_enable;
     logic [1:0]  pll_div_sel;
 
-    // Snapshot capturado no START válido
+    // CDC 2-FF para comando/status entre domínio always-on (clk) e domínio sys_clk
+    logic        start_sys_ff1, start_sys_ff2, start_sys_prev;
+    logic        start_sys_pulse;
+    logic        ctrl_busy_sys, ctrl_done_sys, ctrl_error_sys;
+    logic [15:0] blocks_done_sys;
+    logic        ctrl_busy_clk_ff1, ctrl_busy_clk_ff2;
+    logic        ctrl_done_clk_ff1, ctrl_done_clk_ff2;
+    logic        ctrl_error_clk_ff1, ctrl_error_clk_ff2;
+    logic [15:0] blocks_done_clk_ff1, blocks_done_clk_ff2;
+
+    always_ff @(posedge sys_clk or negedge sys_rst_n) begin
+        if (!sys_rst_n) begin
+            start_sys_ff1  <= 1'b0;
+            start_sys_ff2  <= 1'b0;
+            start_sys_prev <= 1'b0;
+        end else begin
+            start_sys_ff1  <= cmd_start_pulse;
+            start_sys_ff2  <= start_sys_ff1;
+            start_sys_prev <= start_sys_ff2;
+        end
+    end
+    assign start_sys_pulse = start_sys_ff2 && !start_sys_prev;
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            ctrl_busy_clk_ff1  <= 1'b0;
+            ctrl_busy_clk_ff2  <= 1'b0;
+            ctrl_done_clk_ff1  <= 1'b0;
+            ctrl_done_clk_ff2  <= 1'b0;
+            ctrl_error_clk_ff1 <= 1'b0;
+            ctrl_error_clk_ff2 <= 1'b0;
+            blocks_done_clk_ff1 <= 16'd0;
+            blocks_done_clk_ff2 <= 16'd0;
+        end else begin
+            ctrl_busy_clk_ff1  <= ctrl_busy_sys;
+            ctrl_busy_clk_ff2  <= ctrl_busy_clk_ff1;
+            ctrl_done_clk_ff1  <= ctrl_done_sys;
+            ctrl_done_clk_ff2  <= ctrl_done_clk_ff1;
+            ctrl_error_clk_ff1 <= ctrl_error_sys;
+            ctrl_error_clk_ff2 <= ctrl_error_clk_ff1;
+            blocks_done_clk_ff1 <= blocks_done_sys;
+            blocks_done_clk_ff2 <= blocks_done_clk_ff1;
+        end
+    end
+
+    // Snapshot capturado no START válido (domínio sys_clk)
     logic [127:0] cap_key_q;
     logic [127:0] cap_iv_q;
     logic [127:0] cap_ctr_q;
     logic [2:0]   cap_mode_q;
-    logic         cap_enc_dec_q; // 1 = Cipher (enc), 0 = InvCipher (dec)
+    logic         cap_enc_dec_q;
     logic [31:0]  cap_num_blocks_q;
 
-    // Estado de encadeamento CBC / CTR e processamento por bloco
+    // Estado CBC / CTR e processamento por bloco
     logic [127:0] cbc_chain_q;
     logic [127:0] raw_block_q;
     logic [127:0] core_in_q;
     logic [127:0] core_out_q;
     logic [127:0] final_block_q;
 
-    // Sinais do núcleo AES-128
+    // Núcleo AES-128
     logic         core_start_pulse;
     logic         core_busy;
     logic         core_done;
@@ -114,18 +186,15 @@ module minisoc_top #(
     logic [127:0] core_data_in;
     logic [127:0] core_data_out;
 
-    // Interface de memória para o engine AES
+    // Barramento de memória e arbitragem por MEM_SEL_AES
+    logic                  active_mem_clk;
+    logic                  ext_mem_en;
     logic                  aes_mem_en;
     logic                  aes_mem_we;
     logic [MEM_ADDR_W-1:0] aes_mem_addr;
     logic [31:0]           aes_mem_wdata;
     logic [31:0]           aes_mem_rdata;
 
-    // Status e contadores
-    logic        ctrl_busy;
-    logic        ctrl_done_sticky;
-    logic        ctrl_error;
-    logic [15:0] blocks_done_q;
     logic [31:0] current_block_idx;
     logic [1:0]  word_idx;
     logic [31:0] in_words  [0:3];
@@ -144,15 +213,16 @@ module minisoc_top #(
 
     blk_state_t state_q, next_state;
 
-    assign pll_locked_o = pll_locked;
-    assign mem_sel_aes  = sys_ctrl_q[BIT_SYS_CTRL_MEM_SEL];
-    assign pll_enable   = sys_ctrl_q[BIT_SYS_CTRL_PLL_EN];
-    assign pll_div_sel  = sys_ctrl_q[BIT_SYS_CTRL_PLL_EN+2:BIT_SYS_CTRL_PLL_EN+1];
+    assign mem_sel_aes   = sys_ctrl_q[BIT_SYS_CTRL_MEM_SEL];
+    assign pll_enable    = sys_ctrl_q[BIT_SYS_CTRL_PLL_EN];
+    assign pll_div_sel   = sys_ctrl_q[BIT_SYS_CTRL_PLL_EN+2:BIT_SYS_CTRL_PLL_EN+1];
 
-    // Em CTR o núcleo AES sempre executa CIPH (enc_dec = 1); em ECB/CBC usa cap_enc_dec_q
+    // Quando MEM_SEL_AES == 0, o clock/acesso da memória pertence à interface externa (mem_clk)
+    assign active_mem_clk = mem_sel_aes ? sys_clk : mem_clk;
+    assign ext_mem_en     = !mem_sel_aes && !ctrl_busy_clk_ff2;
+
     assign core_enc_dec_sel = (cap_mode_q == MODE_CTR) ? 1'b1 : cap_enc_dec_q;
     assign core_data_in     = core_in_q;
-
     assign {out_words[0], out_words[1], out_words[2], out_words[3]} = final_block_q;
 
     function automatic logic is_valid_config(input logic [31:0] nblk, input logic [2:0] mode_v);
@@ -168,10 +238,10 @@ module minisoc_top #(
     endfunction
 
     // ------------------------------------------------------------------------
-    // 3. PLL Mock e SPI
+    // 3. PLL Mock e SPI (domínio always-on clk)
     // ------------------------------------------------------------------------
     minisoc_pll_mock u_pll_mock (
-        .clkin       (clkin),
+        .clkin       (clk),
         .rst_n       (rst_n),
         .enable      (pll_enable),
         .pll_div_sel (pll_div_sel),
@@ -184,7 +254,7 @@ module minisoc_top #(
         .spi_cs_n    (spi_cs_n),
         .spi_mosi    (spi_mosi),
         .spi_miso    (spi_miso),
-        .clk         (sys_clk),
+        .clk         (clk),
         .rst_n       (rst_n),
         .reg_addr_o  (reg_addr),
         .reg_wdata_o (reg_wdata),
@@ -194,9 +264,9 @@ module minisoc_top #(
     );
 
     // ------------------------------------------------------------------------
-    // 4. Banco de Registradores
+    // 4. Banco de Registradores (domínio always-on clk)
     // ------------------------------------------------------------------------
-    always_ff @(posedge sys_clk or negedge rst_n) begin
+    always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             for (int i = 0; i < 4; i++) begin
                 key_q[i] <= 32'h0;
@@ -206,7 +276,7 @@ module minisoc_top #(
             counter_lo_q    <= 32'h0;
             num_blocks_q    <= 32'h1;
             aes_ctrl_q      <= 32'h0;
-            sys_ctrl_q      <= 32'h0000_0002;
+            sys_ctrl_q      <= 32'h0000_0002; // PLL_ENABLE = 1 no reset
             cmd_start_pulse <= 1'b0;
         end else begin
             cmd_start_pulse <= 1'b0;
@@ -235,7 +305,7 @@ module minisoc_top #(
                         end
                     end
                     ADDR_SYSTEM_CONTROL: sys_ctrl_q   <= reg_wdata;
-                    default: ;
+                    default: begin end
                 endcase
             end
         end
@@ -259,10 +329,10 @@ module minisoc_top #(
                 ADDR_AES_CONTROL:    reg_rdata = aes_ctrl_q;
                 ADDR_AES_STATUS: begin
                     reg_rdata = 32'h0;
-                    reg_rdata[15:8]               = blocks_done_q[7:0];
-                    reg_rdata[BIT_AES_STAT_ERROR] = ctrl_error;
-                    reg_rdata[BIT_AES_STAT_DONE]  = ctrl_done_sticky;
-                    reg_rdata[BIT_AES_STAT_BUSY]  = ctrl_busy || core_busy;
+                    reg_rdata[15:8]               = blocks_done_clk_ff2[7:0];
+                    reg_rdata[BIT_AES_STAT_ERROR] = ctrl_error_clk_ff2;
+                    reg_rdata[BIT_AES_STAT_DONE]  = ctrl_done_clk_ff2;
+                    reg_rdata[BIT_AES_STAT_BUSY]  = ctrl_busy_clk_ff2 || core_busy;
                 end
                 ADDR_VERSION:        reg_rdata = VERSION_ID;
                 ADDR_SYSTEM_CONTROL: reg_rdata = sys_ctrl_q;
@@ -274,13 +344,10 @@ module minisoc_top #(
     end
 
     // ------------------------------------------------------------------------
-    // 5. Sequenciador de Blocos (Leitura 4 palavras -> Processa -> In-Place)
+    // 5. Sequenciador de Blocos (domínio sys_clk / sys_rst_n)
     // ------------------------------------------------------------------------
-    logic [127:0] loaded_block_w;
     logic [127:0] ctr_block_w;
-
-    assign loaded_block_w = {in_words[0], in_words[1], in_words[2], in_words[3]};
-    assign ctr_block_w    = add_128_u64_inc(cap_ctr_q, current_block_idx);
+    assign ctr_block_w = add_128_u64_inc(cap_ctr_q, current_block_idx);
 
     always_comb begin
         next_state       = state_q;
@@ -292,7 +359,7 @@ module minisoc_top #(
 
         case (state_q)
             ST_IDLE: begin
-                if (cmd_start_pulse) begin
+                if (start_sys_pulse) begin
                     if (is_valid_config(num_blocks_q, aes_ctrl_q[BIT_AES_CTRL_MODE_LO+2:BIT_AES_CTRL_MODE_LO]))
                         next_state = ST_LOAD_REQ;
                     else
@@ -328,7 +395,6 @@ module minisoc_top #(
                 if (mem_sel_aes) begin
                     aes_mem_en    = 1'b1;
                     aes_mem_we    = 1'b1;
-                    // Escrita in-place na mesma região do bloco k (0 + k*4 + word_idx)
                     aes_mem_addr  = MEM_ADDR_W'(current_block_idx * 4 + {30'd0, word_idx});
                     aes_mem_wdata = out_words[word_idx];
                     next_state    = (word_idx == 2'd3) ? ST_NEXT_BLOCK : ST_STORE_REQ;
@@ -350,13 +416,13 @@ module minisoc_top #(
         endcase
     end
 
-    always_ff @(posedge sys_clk or negedge rst_n) begin
-        if (!rst_n) begin
+    always_ff @(posedge sys_clk or negedge sys_rst_n) begin
+        if (!sys_rst_n) begin
             state_q           <= ST_IDLE;
-            ctrl_busy         <= 1'b0;
-            ctrl_done_sticky  <= 1'b0;
-            ctrl_error        <= 1'b0;
-            blocks_done_q     <= 16'h0;
+            ctrl_busy_sys     <= 1'b0;
+            ctrl_done_sys     <= 1'b0;
+            ctrl_error_sys    <= 1'b0;
+            blocks_done_sys   <= 16'h0;
             current_block_idx <= 32'h0;
             word_idx          <= 2'd0;
             cap_key_q         <= 128'h0;
@@ -376,8 +442,7 @@ module minisoc_top #(
         end else begin
             state_q <= next_state;
 
-            if (cmd_start_pulse) begin
-                // Captura configuração no START válido (Seção 8.3)
+            if (start_sys_pulse) begin
                 cap_key_q        <= {key_q[0], key_q[1], key_q[2], key_q[3]};
                 cap_iv_q         <= {iv_q[0], iv_q[1], iv_q[2], iv_q[3]};
                 cap_ctr_q        <= {iv_q[0], iv_q[1], 64'd0} ^ {64'd0, counter_hi_q, counter_lo_q};
@@ -388,29 +453,28 @@ module minisoc_top #(
 
                 current_block_idx <= 32'h0;
                 word_idx          <= 2'd0;
-                blocks_done_q     <= 16'h0;
-                ctrl_done_sticky  <= 1'b0;
+                blocks_done_sys   <= 16'h0;
+                ctrl_done_sys     <= 1'b0;
 
                 if (!is_valid_config(num_blocks_q, aes_ctrl_q[BIT_AES_CTRL_MODE_LO+2:BIT_AES_CTRL_MODE_LO])) begin
-                    ctrl_error <= 1'b1;
-                    ctrl_busy  <= 1'b0;
+                    ctrl_error_sys <= 1'b1;
+                    ctrl_busy_sys  <= 1'b0;
                 end else begin
-                    ctrl_error <= 1'b0;
-                    ctrl_busy  <= 1'b1;
+                    ctrl_error_sys <= 1'b0;
+                    ctrl_busy_sys  <= 1'b1;
                 end
             end else begin
                 if (state_q == ST_LOAD_WAIT) begin
                     in_words[word_idx] <= aes_mem_rdata;
                     if (word_idx == 2'd3) begin
                         word_idx <= 2'd0;
-                        // Prepara entrada do core conforme modo selecionado
                         case (cap_mode_q)
                             MODE_ECB: core_in_q = {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
                             MODE_CBC: begin
                                 raw_block_q = {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
-                                if (cap_enc_dec_q) // Cifragem CBC: P_i XOR C_{i-1}
+                                if (cap_enc_dec_q)
                                     core_in_q = {in_words[0], in_words[1], in_words[2], aes_mem_rdata} ^ cbc_chain_q;
-                                else               // Decriptação CBC: InvCipher(C_i)
+                                else
                                     core_in_q = {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
                             end
                             MODE_CTR: begin
@@ -444,14 +508,14 @@ module minisoc_top #(
                     else
                         word_idx <= word_idx + 2'd1;
                 end else if (state_q == ST_NEXT_BLOCK) begin
-                    blocks_done_q     <= blocks_done_q + 16'd1;
+                    blocks_done_sys   <= blocks_done_sys + 16'd1;
                     current_block_idx <= current_block_idx + 32'd1;
                     word_idx          <= 2'd0;
                 end else if (state_q == ST_FINISH) begin
-                    if (!ctrl_error) begin
-                        ctrl_done_sticky <= 1'b1;
+                    if (!ctrl_error_sys) begin
+                        ctrl_done_sys <= 1'b1;
                     end
-                    ctrl_busy <= 1'b0;
+                    ctrl_busy_sys <= 1'b0;
                 end
             end
         end
@@ -461,13 +525,13 @@ module minisoc_top #(
         .DEPTH  (MEM_DEPTH),
         .ADDR_W (MEM_ADDR_W)
     ) u_mem (
-        .clk         (sys_clk),
+        .clk         (active_mem_clk),
         .rst_n       (rst_n),
         .ext_en      (ext_mem_en),
-        .ext_we      (ext_mem_we),
-        .ext_addr    (ext_mem_addr),
-        .ext_wdata   (ext_mem_wdata),
-        .ext_rdata   (ext_mem_rdata),
+        .ext_we      (mem_i_wr_en),
+        .ext_addr    (mem_i_addr),
+        .ext_wdata   (mem_i_data),
+        .ext_rdata   (mem_o_data),
         .aes_en      (aes_mem_en),
         .aes_we      (aes_mem_we),
         .aes_addr    (aes_mem_addr),
@@ -478,7 +542,7 @@ module minisoc_top #(
 
     minisoc_aes_top u_aes_top (
         .clk       (sys_clk),
-        .rst_n     (rst_n),
+        .rst_n     (sys_rst_n),
         .start_i   (core_start_pulse),
         .enc_dec_i (core_enc_dec_sel),
         .key_i     (cap_key_q),

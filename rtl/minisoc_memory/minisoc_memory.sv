@@ -63,4 +63,6 @@ module minisoc_memory #(
 
     assign ext_rdata = (!mem_sel_aes) ? mem_q : 32'h0;
     assign aes_rdata = ( mem_sel_aes) ? mem_q : 32'h0;
+    logic _unused_rst_n;
+    assign _unused_rst_n = rst_n;
 endmodule
