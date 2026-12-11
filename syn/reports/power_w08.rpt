@@ -1,0 +1,75 @@
+ 
+****************************************
+Report : power
+        -analysis_effort low
+Design : minisoc_top
+Version: X-2025.06-SP2
+Date   : Fri Dec 11 15:04:22 2026
+****************************************
+
+
+Library(s) Used:
+
+    saed32rvt_tt1p05v25c (File: /home/anderson.soares/grupo_andersonsoares_vending/libs/saed32rvt_tt1p05v25c.db)
+
+
+Operating Conditions: tt1p05v25c   Library: saed32rvt_tt1p05v25c
+Wire Load Model Mode: enclosed
+
+Design        Wire Load Model            Library
+------------------------------------------------
+minisoc_top            1000000           saed32rvt_tt1p05v25c
+minisoc_spi            8000              saed32rvt_tt1p05v25c
+minisoc_memory_DEPTH1024_ADDR_W10 540000 saed32rvt_tt1p05v25c
+minisoc_aes_top        140000            saed32rvt_tt1p05v25c
+minisoc_aes_key_exp    70000             saed32rvt_tt1p05v25c
+minisoc_aes_dp         35000             saed32rvt_tt1p05v25c
+minisoc_aes_key_exp_round_9 8000         saed32rvt_tt1p05v25c
+minisoc_aes_key_exp_round_8 8000         saed32rvt_tt1p05v25c
+minisoc_aes_key_exp_round_7 8000         saed32rvt_tt1p05v25c
+minisoc_aes_key_exp_round_6 8000         saed32rvt_tt1p05v25c
+minisoc_aes_key_exp_round_5 8000         saed32rvt_tt1p05v25c
+minisoc_aes_key_exp_round_4 8000         saed32rvt_tt1p05v25c
+minisoc_aes_key_exp_round_3 8000         saed32rvt_tt1p05v25c
+minisoc_aes_key_exp_round_2 8000         saed32rvt_tt1p05v25c
+minisoc_aes_key_exp_round_1 8000         saed32rvt_tt1p05v25c
+minisoc_aes_key_exp_round_0 8000         saed32rvt_tt1p05v25c
+minisoc_aes_sub_bytes  16000             saed32rvt_tt1p05v25c
+minisoc_aes_inv_sub_bytes 16000          saed32rvt_tt1p05v25c
+
+
+Global Operating Voltage = 1.05 
+Power-specific unit information :
+    Voltage Units = 1V
+    Capacitance Units = 1.000000ff
+    Time Units = 1ns
+    Dynamic Power Units = 1uW    (derived from V,C,T units)
+    Leakage Power Units = 1pW
+
+
+Attributes
+----------
+i - Including register clock pin internal power
+
+
+  Cell Internal Power  =  42.4545 mW    (5%)
+  Net Switching Power  = 783.2145 mW   (95%)
+                         ---------
+Total Dynamic Power    = 825.6690 mW  (100%)
+
+Cell Leakage Power     =  13.8280 mW
+
+
+                 Internal         Switching           Leakage            Total
+Power Group      Power            Power               Power              Power   (   %    )  Attrs
+--------------------------------------------------------------------------------------------------
+io_pad             0.0000            0.0000            0.0000            0.0000  (   0.00%)
+memory             0.0000            0.0000            0.0000            0.0000  (   0.00%)
+black_box          0.0000            0.0000            0.0000            0.0000  (   0.00%)
+clock_network  4.4196e+04        7.7195e+05        6.5345e+06        8.1615e+05  (  97.22%)  i
+register       -2.7085e+03           49.2444        4.9015e+09        2.2412e+03 (   0.27%)
+sequential         0.0000            0.0000            0.0000            0.0000  (   0.00%)
+combinational    964.2501        1.1216e+04        8.9200e+09        2.1099e+04  (   2.51%)
+--------------------------------------------------------------------------------------------------
+Total          4.2452e+04 uW     7.8322e+05 uW     1.3828e+10 pW     8.3949e+05 uW
+1

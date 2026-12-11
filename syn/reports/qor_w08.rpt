@@ -1,0 +1,124 @@
+Warning: Design 'minisoc_top' has '1' unresolved references. For more detailed information, use the "link" command. (UID-341)
+ 
+****************************************
+Report : qor
+Design : minisoc_top
+Version: X-2025.06-SP2
+Date   : Fri Dec 11 15:04:23 2026
+****************************************
+
+
+  Timing Path Group 'clk'
+  -----------------------------------
+  Levels of Logic:               6.00
+  Critical Path Length:          6.34
+  Critical Path Slack:          -5.87
+  Critical Path Clk Period:      0.50
+  Total Negative Slack:      -2294.48
+  No. of Violating Paths:      511.00
+  Worst Hold Violation:       -333.05
+  Total Hold Violation:      -3496.32
+  No. of Hold Violations:      160.00
+  -----------------------------------
+
+  Timing Path Group 'mem_clk'
+  -----------------------------------
+  Levels of Logic:              17.00
+  Critical Path Length:         15.86
+  Critical Path Slack:         -11.89
+  Critical Path Clk Period:      5.00
+  Total Negative Slack:    -272314.94
+  No. of Violating Paths:    32800.00
+  Worst Hold Violation:       -698.25
+  Total Hold Violation:     -18803.78
+  No. of Hold Violations:       27.00
+  -----------------------------------
+
+  Timing Path Group 'spi_sclk'
+  -----------------------------------
+  Levels of Logic:               1.00
+  Critical Path Length:          0.18
+  Critical Path Slack:          15.82
+  Critical Path Clk Period:     40.00
+  Total Negative Slack:          0.00
+  No. of Violating Paths:        0.00
+  Worst Hold Violation:          0.00
+  Total Hold Violation:          0.00
+  No. of Hold Violations:        0.00
+  -----------------------------------
+
+  Timing Path Group 'sys_clk'
+  -----------------------------------
+  Levels of Logic:             154.00
+  Critical Path Length:         74.66
+  Critical Path Slack:         -72.68
+  Critical Path Clk Period:      2.00
+  Total Negative Slack:    -594897.75
+  No. of Violating Paths:    33889.00
+  Worst Hold Violation:       -698.30
+  Total Hold Violation:     -20134.28
+  No. of Hold Violations:      155.00
+  -----------------------------------
+
+
+  Cell Count
+  -----------------------------------
+  Hierarchical Cell Count:         17
+  Hierarchical Port Count:       5698
+  Leaf Cell Count:             158571
+  Buf/Inv Cell Count:           19186
+  Buf Cell Count:                6812
+  Inv Cell Count:               12374
+  CT Buf/Inv Cell Count:            0
+  Combinational Cell Count:    124078
+  Sequential Cell Count:        34493
+  Macro Count:                      0
+  -----------------------------------
+
+
+  Area
+  -----------------------------------
+  Combinational Area:   325026.037720
+  Noncombinational Area:
+                        229010.944721
+  Buf/Inv Area:          31229.723700
+  Total Buffer Area:         14039.93
+  Total Inverter Area:       17189.79
+  Macro/Black Box Area:      0.000000
+  Net Area:             282654.967264
+  -----------------------------------
+  Cell Area:            554036.982441
+  Design Area:          836691.949705
+
+
+  Design Rules
+  -----------------------------------
+  Total Number of Nets:        183096
+  Nets With Violations:             0
+  Max Trans Violations:             0
+  Max Cap Violations:               0
+  -----------------------------------
+
+
+  Hostname: srv-microeletronica3
+
+  Compile CPU Statistics
+  -----------------------------------------
+  Resource Sharing:                  163.62
+  Logic Optimization:                183.64
+  Mapping Optimization:              430.58
+  -----------------------------------------
+  Overall Compile Time:             1386.26
+  Overall Compile Wall Clock Time:  1396.62
+
+  --------------------------------------------------------------------
+
+  Design  WNS: 72.68  TNS: 597192.25  Number of Violating Paths: 34400
+
+
+  Design (Hold)  WNS: 698.30  TNS: 23630.61  Number of Violating Paths: 315
+
+  --------------------------------------------------------------------
+
+
+1

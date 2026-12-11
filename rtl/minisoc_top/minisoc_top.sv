@@ -469,19 +469,19 @@ module minisoc_top #(
                     if (word_idx == 2'd3) begin
                         word_idx <= 2'd0;
                         case (cap_mode_q)
-                            MODE_ECB: core_in_q = {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
+                            MODE_ECB: core_in_q <= {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
                             MODE_CBC: begin
-                                raw_block_q = {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
+                                raw_block_q <= {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
                                 if (cap_enc_dec_q)
-                                    core_in_q = {in_words[0], in_words[1], in_words[2], aes_mem_rdata} ^ cbc_chain_q;
+                                    core_in_q <= {in_words[0], in_words[1], in_words[2], aes_mem_rdata} ^ cbc_chain_q;
                                 else
-                                    core_in_q = {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
+                                    core_in_q <= {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
                             end
                             MODE_CTR: begin
-                                raw_block_q = {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
-                                core_in_q   = ctr_block_w;
+                                raw_block_q <= {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
+                                core_in_q   <= ctr_block_w;
                             end
-                            default:  core_in_q = {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
+                            default:  core_in_q <= {in_words[0], in_words[1], in_words[2], aes_mem_rdata};
                         endcase
                     end else begin
                         word_idx <= word_idx + 2'd1;
